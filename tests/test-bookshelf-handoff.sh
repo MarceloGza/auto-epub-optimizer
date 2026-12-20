@@ -50,8 +50,19 @@ if timeout 3 bash "$repo/scripts/epub-optimizer.sh"; then
 fi
 
 cmp "$original_dir/fixture.epub" "$output/fixture.epub"
-# The watcher first drains existing output, then blocks waiting for future files.
-timeout 1 bash "$repo/scripts/epub-watcher.sh" || true
+# Wait for the watcher to publish and retire the source, rather than assuming
+# the upstream stability poll and copy finish within one second.
+timeout 15 bash "$repo/scripts/epub-watcher.sh" &
+watcher_pid=$!
+for ((attempt = 0; attempt < 100; attempt++)); do
+  if [[ -f "$destination/fixture.epub" && ! -e "$output/fixture.epub" ]]; then
+    break
+  fi
+  kill -0 "$watcher_pid" 2>/dev/null || break
+  sleep 0.1
+done
+kill "$watcher_pid" 2>/dev/null || true
+wait "$watcher_pid" || true
 cmp "$original_dir/fixture.epub" "$destination/fixture.epub"
 test ! -e "$output/fixture.epub"
 test ! -e "$inbox/fixture.epub"
